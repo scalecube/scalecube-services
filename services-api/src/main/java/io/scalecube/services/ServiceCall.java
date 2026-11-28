@@ -50,7 +50,7 @@ public class ServiceCall implements AutoCloseable {
   private ServiceClientErrorMapper errorMapper = DefaultErrorMapper.INSTANCE;
   private Map<String, String> credentials = Collections.emptyMap();
   private String contentType = ServiceMessage.DEFAULT_DATA_FORMAT;
-  private ServiceMessageDataDecoder dataDecoder = ServiceMessageDataDecoder.INSTANCE;
+  private ServiceMessageDataDecoder dataDecoder = ServiceMessageDataDecoder.defaults();
 
   private final Map<String, Type> resolvedTypes = new ConcurrentHashMap<>();
 
@@ -151,6 +151,15 @@ public class ServiceCall implements AutoCloseable {
   }
 
   /**
+   * Returns configured {@code dataDecoder}.
+   *
+   * @return configured {@link ServiceMessageDataDecoder}
+   */
+  public ServiceMessageDataDecoder dataDecoder() {
+    return dataDecoder;
+  }
+
+  /**
    * Setter for {@code dataDecoder}.
    *
    * @param dataDecoder dataDecoder.
@@ -158,7 +167,7 @@ public class ServiceCall implements AutoCloseable {
    */
   public ServiceCall dataDecoder(ServiceMessageDataDecoder dataDecoder) {
     ServiceCall target = new ServiceCall(this);
-    target.dataDecoder = dataDecoder;
+    target.dataDecoder = Objects.requireNonNull(dataDecoder, "dataDecoder");
     return target;
   }
 
