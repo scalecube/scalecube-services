@@ -57,9 +57,9 @@
   </scm>
 
   <properties>
-    <scalecube-cluster.version>2.7.12</scalecube-cluster.version>
-    <scalecube-security.version>1.1.19</scalecube-security.version>
-    <scalecube-test-support.version>0.1.13</scalecube-test-support.version>
+    <scalecube-cluster.version>2.7.14</scalecube-cluster.version>
+    <scalecube-security.version>1.1.20</scalecube-security.version>
+    <scalecube-test-support.version>0.1.15</scalecube-test-support.version>
 
     <distributionManagement.url>https://maven.pkg.github.com/scalecube/scalecube-services
     </distributionManagement.url>
