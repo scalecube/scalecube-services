@@ -2,15 +2,32 @@ package io.scalecube.services.transport.api;
 
 import io.scalecube.services.api.ServiceMessage;
 import java.lang.reflect.Type;
-import java.util.ServiceLoader;
-import java.util.stream.StreamSupport;
+import java.util.Collection;
+import java.util.Objects;
 
 public interface ServiceMessageDataDecoder {
 
-  ServiceMessageDataDecoder INSTANCE =
-      StreamSupport.stream(ServiceLoader.load(ServiceMessageDataDecoder.class).spliterator(), false)
-          .findFirst()
-          .orElse(null);
+  /**
+   * Returns a decoder backed by {@link DataCodec#defaults()}, or a no-op decoder if no {@link
+   * ServiceMessageDataDecoderFactory} is present on the classpath.
+   *
+   * @return default decoder
+   */
+  static ServiceMessageDataDecoder defaults() {
+    return DefaultDataDecoder.DEFAULT_INSTANCE;
+  }
+
+  /**
+   * Builds a decoder using the given {@code dataCodecs} (merged over {@link DataCodec#defaults()}),
+   * or a no-op decoder if no {@link ServiceMessageDataDecoderFactory} is present on the classpath.
+   *
+   * @param dataCodecs data codecs (required)
+   * @return decoder using the given codecs
+   */
+  static ServiceMessageDataDecoder create(Collection<DataCodec> dataCodecs) {
+    Objects.requireNonNull(dataCodecs, "dataCodecs");
+    return DefaultDataDecoder.create(dataCodecs);
+  }
 
   ServiceMessage decodeData(ServiceMessage message, Type type);
 

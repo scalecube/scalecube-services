@@ -7,11 +7,17 @@ import io.scalecube.services.api.ServiceMessage;
 import io.scalecube.services.exceptions.MessageCodecException;
 import io.scalecube.services.gateway.ReferenceCountUtil;
 import io.scalecube.services.gateway.client.GatewayClientCodec;
+import io.scalecube.services.gateway.client.ServiceMessageCodec;
 import io.scalecube.services.transport.api.DataCodec;
+import java.lang.reflect.Type;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Objects;
 
 public final class HttpGatewayClientCodec implements GatewayClientCodec {
 
   private final DataCodec dataCodec;
+  private final ServiceMessageCodec messageCodec;
 
   /**
    * Constructor for codec which encode/decode client message to/from {@link ByteBuf}.
@@ -19,7 +25,25 @@ public final class HttpGatewayClientCodec implements GatewayClientCodec {
    * @param dataCodec data message codec.
    */
   public HttpGatewayClientCodec(DataCodec dataCodec) {
-    this.dataCodec = dataCodec;
+    this(dataCodec, Collections.singletonList(Objects.requireNonNull(dataCodec, "dataCodec")));
+  }
+
+  /**
+   * Constructor for codec which encodes requests with {@code dataCodec} and decodes responses with
+   * {@code dataCodecs}.
+   *
+   * @param dataCodec request data codec.
+   * @param dataCodecs response data codecs (merged over defaults).
+   */
+  public HttpGatewayClientCodec(DataCodec dataCodec, Collection<DataCodec> dataCodecs) {
+    this.dataCodec = Objects.requireNonNull(dataCodec, "dataCodec");
+    this.messageCodec = new ServiceMessageCodec(dataCodecs);
+  }
+
+  @Override
+  public ServiceMessage decodeData(ServiceMessage message, Type dataType)
+      throws MessageCodecException {
+    return messageCodec.decodeData(message, dataType);
   }
 
   @Override

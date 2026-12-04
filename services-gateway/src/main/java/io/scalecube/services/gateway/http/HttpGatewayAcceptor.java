@@ -38,10 +38,12 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -67,6 +69,7 @@ public class HttpGatewayAcceptor
   private final ServiceProviderErrorMapper errorMapper;
   private final HttpGatewayAuthenticator authenticator;
   private final long maxRequestSize;
+  private final Map<String, DataCodec> dataCodecs;
 
   public HttpGatewayAcceptor(
       ServiceCall serviceCall,
@@ -74,13 +77,15 @@ public class HttpGatewayAcceptor
       HttpGatewayMessageHandler messageHandler,
       ServiceProviderErrorMapper errorMapper,
       HttpGatewayAuthenticator authenticator,
-      long maxRequestSize) {
+      long maxRequestSize,
+      Collection<DataCodec> dataCodecs) {
     this.serviceCall = serviceCall;
     this.serviceRegistry = serviceRegistry;
     this.messageHandler = messageHandler;
     this.errorMapper = errorMapper;
     this.authenticator = authenticator;
     this.maxRequestSize = maxRequestSize;
+    this.dataCodecs = DataCodec.withDefaults(dataCodecs);
   }
 
   @Override
@@ -357,11 +362,15 @@ public class HttpGatewayAcceptor
     return httpResponse.send(Mono.just(content)).then();
   }
 
-  private static ByteBuf encodeData(Object data, String dataFormat) {
+  private ByteBuf encodeData(Object data, String dataFormat) {
     ByteBuf byteBuf = ByteBufAllocator.DEFAULT.buffer();
 
     try {
-      DataCodec.getInstance(dataFormat).encode(new ByteBufOutputStream(byteBuf), data);
+      final DataCodec dataCodec =
+          Objects.requireNonNull(
+              dataCodecs.get(dataFormat),
+              "[encodeData] dataCodec not found for '" + dataFormat + "'");
+      dataCodec.encode(new ByteBufOutputStream(byteBuf), data);
     } catch (Throwable t) {
       safestRelease(byteBuf);
       LOGGER.error("Failed to encode data: {}", data, t);

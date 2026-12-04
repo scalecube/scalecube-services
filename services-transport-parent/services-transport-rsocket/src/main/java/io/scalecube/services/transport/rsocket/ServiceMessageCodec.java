@@ -1,9 +1,6 @@
 package io.scalecube.services.transport.rsocket;
 
 import static io.scalecube.services.transport.rsocket.ReferenceCountUtil.safestRelease;
-import static java.util.function.Function.identity;
-import static java.util.stream.Collectors.collectingAndThen;
-import static java.util.stream.Collectors.toMap;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
@@ -19,8 +16,6 @@ import io.scalecube.services.transport.api.JdkCodec;
 import java.io.OutputStream;
 import java.lang.reflect.Type;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiFunction;
@@ -38,7 +33,7 @@ public final class ServiceMessageCodec {
    * Message codec with default Headers/Data Codecs.
    *
    * @see HeadersCodec#DEFAULT_INSTANCE
-   * @see DataCodec#getAllInstances()
+   * @see DataCodec#defaults()
    */
   public ServiceMessageCodec() {
     this(null, null);
@@ -55,25 +50,11 @@ public final class ServiceMessageCodec {
    * @param headersCodec codec for service message headers (optional), if not set then {@link
    *     JdkCodec} will be used.
    * @param dataCodecs codecs for service message data (optional), if not set then {@link
-   *     DataCodec#INSTANCES} will be used.
+   *     DataCodec#defaults()} will be used.
    */
   public ServiceMessageCodec(HeadersCodec headersCodec, Collection<DataCodec> dataCodecs) {
     this.headersCodec = headersCodec == null ? HeadersCodec.DEFAULT_INSTANCE : headersCodec;
-    Map<String, DataCodec> defaultCodecs = DataCodec.INSTANCES;
-    if (dataCodecs == null) {
-      this.dataCodecs = defaultCodecs;
-    } else {
-      this.dataCodecs =
-          dataCodecs.stream()
-              .collect(
-                  collectingAndThen(
-                      toMap(DataCodec::contentType, identity(), (c1, c2) -> c2),
-                      usersCodec -> {
-                        Map<String, DataCodec> buffer = new HashMap<>(defaultCodecs);
-                        buffer.putAll(usersCodec);
-                        return Collections.unmodifiableMap(buffer);
-                      }));
-    }
+    this.dataCodecs = DataCodec.withDefaults(dataCodecs);
   }
 
   /**
@@ -196,7 +177,7 @@ public final class ServiceMessageCodec {
    *     (of type data type)
    * @throws MessageCodecException when decode fails
    */
-  public static ServiceMessage decodeData(
+  public ServiceMessage decodeData(
       ServiceMessage message, Type dataType, boolean copyOnDecode) throws MessageCodecException {
     if (dataType == null
         || dataType == ByteBuf.class
@@ -228,7 +209,7 @@ public final class ServiceMessageCodec {
             ? new ByteBufInputStream(Unpooled.copiedBuffer(dataBuffer))
             : new ByteBufInputStream(dataBuffer, true)) {
       final var targetType = message.isError() ? ErrorData.class : dataType;
-      final var dataCodec = DataCodec.getInstance(message.dataFormatOrDefault());
+      final var dataCodec = getDataCodec(message.dataFormatOrDefault());
       final var decodedData = dataCodec.decode(inputStream, targetType);
       return ServiceMessage.from(message).data(decodedData).build();
     } catch (Throwable ex) {
@@ -239,7 +220,8 @@ public final class ServiceMessageCodec {
   private DataCodec getDataCodec(String contentType) {
     Objects.requireNonNull(contentType, "contentType");
     DataCodec dataCodec = dataCodecs.get(contentType);
-    return Objects.requireNonNull(dataCodec, "dataCodec");
+    return Objects.requireNonNull(
+        dataCodec, "[getDataCodec] dataCodec not found for '" + contentType + "'");
   }
 
   private static MessageTooLargeException findTooLarge(Throwable ex) {
