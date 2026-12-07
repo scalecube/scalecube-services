@@ -22,7 +22,7 @@ public class IntegrationEnvironmentFixture
     context
         .getRoot()
         .getStore(Namespace.GLOBAL)
-        .getOrComputeIfAbsent(
+        .computeIfAbsent(
             this.getClass(),
             key -> {
               vaultEnvironment = VaultEnvironment.start();
