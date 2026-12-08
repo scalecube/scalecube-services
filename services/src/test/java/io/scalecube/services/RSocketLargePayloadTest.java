@@ -325,7 +325,7 @@ final class RSocketLargePayloadTest {
                 // caps inbound reassembly of responses it receives.
                 new RSocketClientTransport(
                     HeadersCodec.DEFAULT_INSTANCE,
-                    DataCodec.getAllInstances(),
+                    DataCodec.defaults(),
                     RSocketClientTransportFactory.websocket().apply(LOOP_RESOURCE),
                     null,
                     null,

@@ -22,8 +22,11 @@ import io.scalecube.services.transport.api.DataCodec;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -41,8 +44,6 @@ import reactor.netty.resources.LoopResources;
 public final class HttpGatewayClientTransport implements ClientChannel, ClientTransport {
 
   private static final String CONTENT_TYPE = "application/json";
-  private static final HttpGatewayClientCodec CLIENT_CODEC =
-      new HttpGatewayClientCodec(DataCodec.getInstance(CONTENT_TYPE));
   private static final int CONNECT_TIMEOUT_MILLIS = (int) Duration.ofSeconds(5).toMillis();
   private static final Set<HttpMethod> BODYLESS_METHODS = Set.of(GET, HEAD, DELETE, OPTIONS, TRACE);
 
@@ -53,7 +54,7 @@ public final class HttpGatewayClientTransport implements ClientChannel, ClientTr
   private final HttpClient httpClient;
 
   private HttpGatewayClientTransport(Builder builder) {
-    this.clientCodec = builder.clientCodec;
+    this.clientCodec = builder.resolveClientCodec();
     this.loopResources =
         builder.loopResources == null
             ? LoopResources.create("http-gateway-client", 1, true)
@@ -196,7 +197,9 @@ public final class HttpGatewayClientTransport implements ClientChannel, ClientTr
 
   public static class Builder {
 
-    private GatewayClientCodec clientCodec = CLIENT_CODEC;
+    private String contentType = CONTENT_TYPE;
+    private Collection<DataCodec> dataCodecs = DataCodec.defaults();
+    private GatewayClientCodec clientCodec;
     private LoopResources loopResources;
     private Function<HttpClient, HttpClient> operator = client -> client;
 
@@ -204,6 +207,15 @@ public final class HttpGatewayClientTransport implements ClientChannel, ClientTr
 
     public Builder clientCodec(GatewayClientCodec clientCodec) {
       this.clientCodec = clientCodec;
+      return this;
+    }
+
+    public Builder dataCodecs(DataCodec... dataCodecs) {
+      return dataCodecs(Arrays.asList(Objects.requireNonNull(dataCodecs, "dataCodecs")));
+    }
+
+    public Builder dataCodecs(Collection<DataCodec> dataCodecs) {
+      this.dataCodecs = Objects.requireNonNull(dataCodecs, "dataCodecs");
       return this;
     }
 
@@ -228,6 +240,7 @@ public final class HttpGatewayClientTransport implements ClientChannel, ClientTr
     }
 
     public Builder contentType(String contentType) {
+      this.contentType = Objects.requireNonNull(contentType, "contentType");
       return httpClient(
           client ->
               client.headers(headers -> headers.set(HttpHeaderNames.CONTENT_TYPE, contentType)));
@@ -239,6 +252,14 @@ public final class HttpGatewayClientTransport implements ClientChannel, ClientTr
 
     public HttpGatewayClientTransport build() {
       return new HttpGatewayClientTransport(this);
+    }
+
+    private GatewayClientCodec resolveClientCodec() {
+      if (clientCodec != null) {
+        return clientCodec;
+      }
+      final Collection<DataCodec> resolved = DataCodec.withDefaults(dataCodecs).values();
+      return new HttpGatewayClientCodec(DataCodec.getInstance(resolved, contentType), resolved);
     }
   }
 }

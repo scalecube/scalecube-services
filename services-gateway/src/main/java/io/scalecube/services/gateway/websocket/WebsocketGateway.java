@@ -9,9 +9,13 @@ import io.scalecube.services.exceptions.ServiceProviderErrorMapper;
 import io.scalecube.services.gateway.Gateway;
 import io.scalecube.services.gateway.GatewaySessionHandler;
 import io.scalecube.services.registry.api.ServiceRegistry;
+import io.scalecube.services.transport.api.DataCodec;
 import io.scalecube.services.transport.api.ServiceMessageDataDecoder;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.Collection;
+import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import reactor.netty.Connection;
 import reactor.netty.DisposableServer;
@@ -23,7 +27,8 @@ public class WebsocketGateway implements Gateway {
   private final String id;
   private final int port;
   private final Function<ServiceCall, ServiceCall> callFactory;
-  private final GatewaySessionHandler gatewayHandler;
+  private final BiFunction<ServiceMessageDataDecoder, Collection<DataCodec>, GatewaySessionHandler>
+      gatewayHandlerFactory;
   private final Duration keepAliveInterval;
   private final boolean heartbeatEnabled;
   private final ServiceProviderErrorMapper errorMapper;
@@ -35,7 +40,7 @@ public class WebsocketGateway implements Gateway {
     this.id = builder.id;
     this.port = builder.port;
     this.callFactory = builder.callFactory;
-    this.gatewayHandler = builder.gatewayHandler;
+    this.gatewayHandlerFactory = builder.resolveGatewayHandlerFactory();
     this.keepAliveInterval = builder.keepAliveInterval;
     this.heartbeatEnabled = builder.heartbeatEnabled;
     this.errorMapper = builder.errorMapper;
@@ -51,7 +56,11 @@ public class WebsocketGateway implements Gateway {
   }
 
   @Override
-  public Gateway start(ServiceCall call, ServiceRegistry serviceRegistry) {
+  public Gateway start(
+      ServiceCall call, ServiceRegistry serviceRegistry, Collection<DataCodec> dataCodecs) {
+    final var instanceCodecs = DataCodec.withDefaults(dataCodecs).values();
+    final var appliedCall = callFactory.apply(call);
+
     loopResources =
         LoopResources.create(id + ":" + port, LoopResources.DEFAULT_IO_WORKER_COUNT, true);
 
@@ -59,9 +68,12 @@ public class WebsocketGateway implements Gateway {
       serviceRegistry.registerService(
           ServiceInfo.fromServiceInstance(new HeartbeatServiceImpl())
               .errorMapper(DefaultErrorMapper.INSTANCE)
-              .dataDecoder(ServiceMessageDataDecoder.INSTANCE)
+              .dataDecoder(appliedCall.dataDecoder())
               .build());
     }
+
+    final var gatewayHandler =
+        gatewayHandlerFactory.apply(appliedCall.dataDecoder(), instanceCodecs);
 
     try {
       server =
@@ -71,7 +83,7 @@ public class WebsocketGateway implements Gateway {
               .doOnConnection(this::setupKeepAlive)
               .handle(
                   new WebsocketGatewayAcceptor(
-                      callFactory.apply(call), gatewayHandler, errorMapper))
+                      appliedCall, gatewayHandler, errorMapper, instanceCodecs))
               .bind()
               .toFuture()
               .get();
@@ -144,6 +156,8 @@ public class WebsocketGateway implements Gateway {
     private int port;
     private Function<ServiceCall, ServiceCall> callFactory = call -> call;
     private GatewaySessionHandler gatewayHandler = GatewaySessionHandler.DEFAULT_INSTANCE;
+    private BiFunction<ServiceMessageDataDecoder, Collection<DataCodec>, GatewaySessionHandler>
+        gatewayHandlerFactory;
     private Duration keepAliveInterval = Duration.ZERO;
     private boolean heartbeatEnabled = false;
     private ServiceProviderErrorMapper errorMapper = DefaultErrorMapper.INSTANCE;
@@ -178,8 +192,34 @@ public class WebsocketGateway implements Gateway {
     }
 
     public Builder gatewayHandler(GatewaySessionHandler gatewayHandler) {
-      this.gatewayHandler = gatewayHandler;
+      this.gatewayHandler = Objects.requireNonNull(gatewayHandler, "gatewayHandler");
+      this.gatewayHandlerFactory = null;
       return this;
+    }
+
+    /**
+     * Configures a factory that constructs {@link GatewaySessionHandler} with the instance's {@link
+     * ServiceMessageDataDecoder} and {@link DataCodec} collection at gateway start.
+     *
+     * @param gatewayHandlerFactory factory receiving the instance's decoder and codecs
+     * @return this
+     */
+    public Builder gatewayHandler(
+        BiFunction<ServiceMessageDataDecoder, Collection<DataCodec>, GatewaySessionHandler>
+            gatewayHandlerFactory) {
+      this.gatewayHandlerFactory =
+          Objects.requireNonNull(gatewayHandlerFactory, "gatewayHandlerFactory");
+      this.gatewayHandler = null;
+      return this;
+    }
+
+    private BiFunction<ServiceMessageDataDecoder, Collection<DataCodec>, GatewaySessionHandler>
+        resolveGatewayHandlerFactory() {
+      if (gatewayHandlerFactory != null) {
+        return gatewayHandlerFactory;
+      }
+      final var fixedHandler = gatewayHandler;
+      return (dataDecoder, dataCodecs) -> fixedHandler;
     }
 
     public Duration keepAliveInterval() {

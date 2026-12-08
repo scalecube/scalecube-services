@@ -26,10 +26,13 @@ import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.ConcurrentModificationException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
@@ -165,7 +168,7 @@ public class Microservices implements AutoCloseable {
       return;
     }
 
-    serviceTransport = transportSupplier.get().start();
+    serviceTransport = transportSupplier.get().start(context.dataCodecs());
     serverTransport = serviceTransport.serverTransport(serviceRegistry).bind();
     clientTransport = serviceTransport.clientTransport();
     context.clientTransport.bind(clientTransport);
@@ -197,7 +200,10 @@ public class Microservices implements AutoCloseable {
             .id(id.toString())
             .name(context.name)
             .address(serviceAddress)
-            .contentTypes(DataCodec.getAllContentTypes())
+            .contentTypes(
+                context.dataCodecs().stream()
+                    .map(DataCodec::contentType)
+                    .collect(Collectors.toSet()))
             .tags(context.tags);
 
     serviceInstances =
@@ -243,7 +249,8 @@ public class Microservices implements AutoCloseable {
 
   private void startGateways() {
     for (var factory : context.gatewaySuppliers) {
-      final var gateway = factory.get().start(serviceCall, context.serviceRegistry);
+      final var gateway =
+          factory.get().start(serviceCall, context.serviceRegistry, context.dataCodecs());
       gateways.add(gateway);
       LOGGER.info(
           "[{}] Started {}, gateway: {}@{}", instanceId, gateway, gateway.id(), gateway.address());
@@ -330,6 +337,26 @@ public class Microservices implements AutoCloseable {
         .serviceRegistry(context.serviceRegistry)
         .dataDecoder(context.defaultDataDecoder)
         .router(Routers.getRouter(RoundRobinServiceRouter.class));
+  }
+
+  /**
+   * Returns an unmodifiable view of the {@link DataCodec} instances configured for this {@link
+   * Microservices} instance.
+   *
+   * @return instance data codecs
+   */
+  public Collection<DataCodec> dataCodecs() {
+    return context.dataCodecs();
+  }
+
+  /**
+   * Returns the {@link ServiceMessageDataDecoder} configured for this {@link Microservices}
+   * instance.
+   *
+   * @return instance data decoder
+   */
+  public ServiceMessageDataDecoder dataDecoder() {
+    return context.defaultDataDecoder;
   }
 
   /**
@@ -521,7 +548,27 @@ public class Microservices implements AutoCloseable {
     private ServiceRegistry serviceRegistry;
     private PrincipalMapper defaultPrincipalMapper;
     private ServiceProviderErrorMapper defaultErrorMapper;
-    private ServiceMessageDataDecoder defaultDataDecoder;
+    private final Map<String, DataCodec> dataCodecs =
+        new LinkedHashMap<>(DataCodec.withDefaults(null));
+    private volatile ServiceMessageDataDecoder defaultDataDecoder;
+    private boolean customDefaultDataDecoder;
+    private final ServiceMessageDataDecoder deferredDataDecoder =
+        new ServiceMessageDataDecoder() {
+          @Override
+          public ServiceMessage decodeData(ServiceMessage message, Type type) {
+            return dataDecoder().decodeData(message, type);
+          }
+
+          @Override
+          public ServiceMessage copyData(ServiceMessage message, Type type) {
+            return dataDecoder().copyData(message, type);
+          }
+
+          @Override
+          public void releaseData(ServiceMessage message) {
+            dataDecoder().releaseData(message);
+          }
+        };
     private Logger defaultLogger;
     private String externalHost;
     private Integer externalPort;
@@ -728,15 +775,11 @@ public class Microservices implements AutoCloseable {
         serviceRegistry = new ServiceRegistryImpl();
       }
 
-      var serviceCall =
-          new ServiceCall()
-              .transport(clientTransport)
-              .serviceRegistry(serviceRegistry)
-              .router(Routers.getRouter(RoundRobinServiceRouter.class));
-      if (defaultDataDecoder != null) {
-        serviceCall = serviceCall.dataDecoder(defaultDataDecoder);
-      }
-      return serviceCall;
+      return new ServiceCall()
+          .transport(clientTransport)
+          .serviceRegistry(serviceRegistry)
+          .dataDecoder(isConcluded.get() ? defaultDataDecoder : deferredDataDecoder)
+          .router(Routers.getRouter(RoundRobinServiceRouter.class));
     }
 
     /**
@@ -785,15 +828,77 @@ public class Microservices implements AutoCloseable {
     }
 
     /**
-     * Setter for default {@code dataDecoder}. By default, default {@code dataDecoder} is set to
-     * {@link ServiceMessageDataDecoder#INSTANCE} if it exists, otherswise to a function {@code
-     * (message, dataType) -> message}
+     * Adds or replaces {@link DataCodec} implementations for this instance. Starts from {@link
+     * DataCodec#defaults()}; each given codec replaces any existing codec for its {@link
+     * DataCodec#contentType()}.
+     *
+     * @param dataCodecs data codecs to register for this instance
+     * @return this
+     */
+    public Context dataCodecs(DataCodec... dataCodecs) {
+      return dataCodecs(Arrays.asList(Objects.requireNonNull(dataCodecs, "dataCodecs")));
+    }
+
+    /**
+     * Adds or replaces {@link DataCodec} implementations for this instance. Starts from {@link
+     * DataCodec#defaults()}; each given codec replaces any existing codec for its {@link
+     * DataCodec#contentType()}.
+     *
+     * @param dataCodecs data codecs to register for this instance
+     * @return this
+     */
+    public Context dataCodecs(Collection<DataCodec> dataCodecs) {
+      Objects.requireNonNull(dataCodecs, "dataCodecs");
+      for (DataCodec dataCodec : dataCodecs) {
+        Objects.requireNonNull(dataCodec, "dataCodec");
+        final String contentType = Objects.requireNonNull(dataCodec.contentType(), "contentType");
+        this.dataCodecs.put(contentType, dataCodec);
+      }
+      if (!customDefaultDataDecoder) {
+        this.defaultDataDecoder = null;
+      }
+      return this;
+    }
+
+    /**
+     * Returns an unmodifiable view of the {@link DataCodec} instances configured on this context.
+     *
+     * @return unmodifiable collection of data codecs
+     */
+    public Collection<DataCodec> dataCodecs() {
+      return List.copyOf(dataCodecs.values());
+    }
+
+    /**
+     * Returns the {@link ServiceMessageDataDecoder} for this context, building it from {@link
+     * #dataCodecs()} on demand if not explicitly overridden.
+     *
+     * @return data decoder
+     */
+    public ServiceMessageDataDecoder dataDecoder() {
+      var decoder = defaultDataDecoder;
+      if (decoder == null) {
+        synchronized (this) {
+          decoder = defaultDataDecoder;
+          if (decoder == null) {
+            decoder = ServiceMessageDataDecoder.create(dataCodecs());
+            defaultDataDecoder = decoder;
+          }
+        }
+      }
+      return decoder;
+    }
+
+    /**
+     * Setter for default {@code dataDecoder}. By default, default {@code dataDecoder} is built
+     * from {@link #dataCodecs()} via {@link ServiceMessageDataDecoder#create(Collection)}.
      *
      * @param dataDecoder data decoder
      * @return this
      */
     public Context defaultDataDecoder(ServiceMessageDataDecoder dataDecoder) {
       this.defaultDataDecoder = dataDecoder;
+      this.customDefaultDataDecoder = dataDecoder != null;
       return this;
     }
 
@@ -874,22 +979,7 @@ public class Microservices implements AutoCloseable {
         defaultErrorMapper = DefaultErrorMapper.INSTANCE;
       }
 
-      if (defaultDataDecoder == null) {
-        defaultDataDecoder =
-            Optional.ofNullable(ServiceMessageDataDecoder.INSTANCE)
-                .orElse(
-                    new ServiceMessageDataDecoder() {
-                      @Override
-                      public ServiceMessage decodeData(ServiceMessage message, Type type) {
-                        return message;
-                      }
-
-                      @Override
-                      public ServiceMessage copyData(ServiceMessage message, Type type) {
-                        return message;
-                      }
-                    });
-      }
+      dataDecoder();
 
       if (name == null) {
         name = Long.toHexString(Long.MAX_VALUE & UUID.randomUUID().getMostSignificantBits());
