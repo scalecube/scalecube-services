@@ -11,7 +11,7 @@ import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
 
 public class IntegrationEnvironmentFixture
-    implements BeforeAllCallback, ExtensionContext.Store.CloseableResource, ParameterResolver {
+    implements BeforeAllCallback, AutoCloseable, ParameterResolver {
 
   private static final Map<Class<?>, Supplier<?>> PARAMETERS_TO_RESOLVE = new HashMap<>();
 
@@ -22,7 +22,7 @@ public class IntegrationEnvironmentFixture
     context
         .getRoot()
         .getStore(Namespace.GLOBAL)
-        .getOrComputeIfAbsent(
+        .computeIfAbsent(
             this.getClass(),
             key -> {
               vaultEnvironment = VaultEnvironment.start();
