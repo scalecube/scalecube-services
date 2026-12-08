@@ -37,27 +37,6 @@ jobs:
           mvn clean deploy -Pdeploy2Github -B -V
         env:
           GITHUB_TOKEN: ${{ secrets.ORGANIZATION_TOKEN }}
-      - name: Set up Java for publishing to Maven Central Repository
-        uses: actions/setup-java@v4
-        with:
-          java-version: 25
-          distribution: zulu
-          server-id: central
-          server-username: MAVEN_USERNAME
-          server-password: MAVEN_PASSWORD
-          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
-          gpg-passphrase: MAVEN_GPG_PASSPHRASE
-      - name: Deploy pre-release version to Maven Central Repository
-        run: |
-          pre_release_version=${{ github.event.release.tag_name }}
-          echo Pre-release version $pre_release_version
-          mvn versions:set -DnewVersion=$pre_release_version -DgenerateBackupPoms=false
-          mvn versions:commit
-          mvn deploy -Pdeploy2Maven -DskipTests -B -V
-        env:
-          MAVEN_USERNAME: ${{ secrets.SONATYPE_CENTRAL_USERNAME }}
-          MAVEN_PASSWORD: ${{ secrets.SONATYPE_CENTRAL_PASSWORD }}
-          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
       - name: Rollback pre-release (remove tag)
         if: failure()
         run: git push origin :refs/tags/${{ github.event.release.tag_name }}
