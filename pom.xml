@@ -5,7 +5,7 @@
   <parent>
     <groupId>io.scalecube</groupId>
     <artifactId>scalecube-parent</artifactId>
-    <version>0.3.30-rc1</version>
+    <version>0.3.30</version>
   </parent>
 
   <artifactId>scalecube-services-parent</artifactId>
