@@ -32,7 +32,19 @@ public class ServiceMethodInvoker {
   private final ServiceMessageDataDecoder dataDecoder;
   private final PrincipalMapper principalMapper;
   private final Logger logger;
+  private final ServiceMethodInterceptor interceptor;
 
+  /**
+   * Constructor.
+   *
+   * @param method service method
+   * @param service service instance
+   * @param methodInfo method info
+   * @param errorMapper error mapper
+   * @param dataDecoder data decoder
+   * @param principalMapper principal mapper (optional)
+   * @param logger logger (optional)
+   */
   public ServiceMethodInvoker(
       Method method,
       Object service,
@@ -41,6 +53,30 @@ public class ServiceMethodInvoker {
       ServiceMessageDataDecoder dataDecoder,
       PrincipalMapper principalMapper,
       Logger logger) {
+    this(method, service, methodInfo, errorMapper, dataDecoder, principalMapper, logger, null);
+  }
+
+  /**
+   * Constructor.
+   *
+   * @param method service method
+   * @param service service instance
+   * @param methodInfo method info
+   * @param errorMapper error mapper
+   * @param dataDecoder data decoder
+   * @param principalMapper principal mapper (optional)
+   * @param logger logger (optional)
+   * @param interceptor interceptor of the method invocation (optional)
+   */
+  public ServiceMethodInvoker(
+      Method method,
+      Object service,
+      MethodInfo methodInfo,
+      ServiceProviderErrorMapper errorMapper,
+      ServiceMessageDataDecoder dataDecoder,
+      PrincipalMapper principalMapper,
+      Logger logger,
+      ServiceMethodInterceptor interceptor) {
     this.method = Objects.requireNonNull(method, "method");
     this.service = Objects.requireNonNull(service, "service");
     this.methodInfo = Objects.requireNonNull(methodInfo, "methodInfo");
@@ -48,6 +84,7 @@ public class ServiceMethodInvoker {
     this.dataDecoder = Objects.requireNonNull(dataDecoder, "dataDecoder");
     this.principalMapper = principalMapper;
     this.logger = logger;
+    this.interceptor = interceptor;
   }
 
   /**
@@ -65,7 +102,7 @@ public class ServiceMethodInvoker {
                   .flatMap(
                       principal ->
                           requestContext()
-                              .then(Mono.defer(() -> Mono.from(invokeRequest(request))))
+                              .then(interceptOne(Mono.defer(() -> Mono.from(invokeRequest(request)))))
                               .contextWrite(enhanceRequestContext(context, request, principal)))
                   .doOnSuccess(
                       response -> {
@@ -111,7 +148,7 @@ public class ServiceMethodInvoker {
                   .flatMapMany(
                       principal ->
                           requestContext()
-                              .thenMany(Flux.defer(() -> Flux.from(invokeRequest(request))))
+                              .thenMany(interceptMany(Flux.defer(() -> Flux.from(invokeRequest(request)))))
                               .contextWrite(enhanceRequestContext(context, request, principal)))
                   .doOnSubscribe(
                       s -> {
@@ -184,7 +221,8 @@ public class ServiceMethodInvoker {
                                                               ? Flux.empty()
                                                               : messages)
                                                   .map(this::toRequest)
-                                                  .transform(this::invokeRequest))
+                                                  .transform(this::invokeRequest)
+                                                  .transform(this::interceptMany))
                                           .contextWrite(
                                               enhanceRequestContext(context, request, principal)))
                               .doOnSubscribe(
@@ -238,6 +276,16 @@ public class ServiceMethodInvoker {
     }
 
     return contextMono;
+  }
+
+  private Mono<Object> interceptOne(Mono<?> invocation) {
+    final Mono<Object> mono = Mono.from(invocation);
+    return interceptor != null ? interceptor.interceptOne(mono) : mono;
+  }
+
+  private Flux<Object> interceptMany(Publisher<?> invocation) {
+    final Flux<Object> flux = Flux.from(invocation);
+    return interceptor != null ? interceptor.interceptMany(flux) : flux;
   }
 
   private Publisher<?> invokeRequest(Object request) {

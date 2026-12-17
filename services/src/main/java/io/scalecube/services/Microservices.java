@@ -11,6 +11,7 @@ import io.scalecube.services.discovery.api.ServiceDiscoveryFactory;
 import io.scalecube.services.exceptions.DefaultErrorMapper;
 import io.scalecube.services.exceptions.ServiceProviderErrorMapper;
 import io.scalecube.services.gateway.Gateway;
+import io.scalecube.services.methods.ServiceMethodInterceptor;
 import io.scalecube.services.registry.ServiceRegistryImpl;
 import io.scalecube.services.registry.api.ServiceRegistry;
 import io.scalecube.services.routing.RoundRobinServiceRouter;
@@ -236,6 +237,7 @@ public class Microservices implements AutoCloseable {
             .dataDecoderIfAbsent(context.defaultDataDecoder)
             .principalMapperIfAbsent(context.defaultPrincipalMapper)
             .loggerIfAbsent(context.defaultLogger)
+            .interceptorIfAbsent(context.defaultInterceptor)
             .build(),
         context.schedulers,
         qualifier -> ServiceScanner.replacePlaceholders(qualifier, this));
@@ -523,6 +525,7 @@ public class Microservices implements AutoCloseable {
     private ServiceProviderErrorMapper defaultErrorMapper;
     private ServiceMessageDataDecoder defaultDataDecoder;
     private Logger defaultLogger;
+    private ServiceMethodInterceptor defaultInterceptor;
     private String externalHost;
     private Integer externalPort;
     private ServiceDiscoveryFactory discoveryFactory;
@@ -839,6 +842,17 @@ public class Microservices implements AutoCloseable {
      */
     public Context defaultLogger(Logger logger) {
       this.defaultLogger = logger;
+      return this;
+    }
+
+    /**
+     * Setter for default {@code interceptor}. By default, default {@code interceptor} is null.
+     *
+     * @param interceptor interceptor of the service method invocations (optional)
+     * @return this
+     */
+    public Context defaultInterceptor(ServiceMethodInterceptor interceptor) {
+      this.defaultInterceptor = interceptor;
       return this;
     }
 
