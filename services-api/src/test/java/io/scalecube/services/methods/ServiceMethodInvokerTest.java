@@ -416,6 +416,97 @@ class ServiceMethodInvokerTest {
     }
   }
 
+  @Nested
+  class InterceptorTests {
+
+    private final List<String> intercepted = new CopyOnWriteArrayList<>();
+
+    private final ServiceMethodInterceptor interceptor =
+        new ServiceMethodInterceptor() {
+          @Override
+          public Mono<Object> interceptOne(Mono<Object> invocation) {
+            return RequestContext.deferContextual()
+                .flatMap(
+                    context ->
+                        invocation.doOnError(
+                            ex ->
+                                intercepted.add(
+                                    context.requestQualifier() + " error " + ex.getMessage())));
+          }
+
+          @Override
+          public Flux<Object> interceptMany(Flux<Object> invocation) {
+            return RequestContext.deferContextual()
+                .flatMapMany(
+                    context ->
+                        invocation
+                            .concatWith(Flux.just("intercepted"))
+                            .doOnComplete(
+                                () -> intercepted.add(context.requestQualifier() + " complete")));
+          }
+        };
+
+    @Test
+    @DisplayName("invokeOne() should pass the method error to the interceptor before mapping it")
+    void invokeOneInterceptsMethodError() throws Exception {
+      final var methodName = "invokeOneThrowsException";
+      final var method = StubService.class.getMethod(methodName);
+      final var methodInfo = getMethodInfo(stubService, methodName);
+      final var message = serviceMessage(methodName);
+
+      serviceMethodInvoker = serviceMethodInvoker(method, methodInfo, null, interceptor);
+
+      StepVerifier.create(
+              serviceMethodInvoker
+                  .invokeOne(message)
+                  .contextWrite(requestContext(message, NULL_PRINCIPAL)))
+          .assertNext(assertError(500, "Error"))
+          .verifyComplete();
+
+      assertEquals(List.of(message.qualifier() + " error Error"), intercepted, "intercepted");
+    }
+
+    @Test
+    @DisplayName("invokeMany() should return the responses decorated by the interceptor")
+    void invokeManyReturnsInterceptedResponses() throws Exception {
+      final var methodName = "invokeManyReturnsNull";
+      final var method = StubService.class.getMethod(methodName);
+      final var methodInfo = getMethodInfo(stubService, methodName);
+      final var message = serviceMessage(methodName);
+
+      serviceMethodInvoker = serviceMethodInvoker(method, methodInfo, null, interceptor);
+
+      StepVerifier.create(
+              serviceMethodInvoker
+                  .invokeMany(message)
+                  .contextWrite(requestContext(message, NULL_PRINCIPAL)))
+          .assertNext(response -> assertEquals("intercepted", response.data(), "data"))
+          .verifyComplete();
+
+      assertEquals(List.of(message.qualifier() + " complete"), intercepted, "intercepted");
+    }
+
+    @Test
+    @DisplayName("invokeBidirectional() should return the responses decorated by the interceptor")
+    void invokeBidirectionalReturnsInterceptedResponses() throws Exception {
+      final var methodName = "invokeBidirectionalReturnsNull";
+      final var method = StubService.class.getMethod(methodName, Flux.class);
+      final var methodInfo = getMethodInfo(stubService, methodName);
+      final var message = serviceMessage(methodName);
+
+      serviceMethodInvoker = serviceMethodInvoker(method, methodInfo, null, interceptor);
+
+      StepVerifier.create(
+              serviceMethodInvoker
+                  .invokeBidirectional(Flux.just(message))
+                  .contextWrite(requestContext(message, NULL_PRINCIPAL)))
+          .assertNext(response -> assertEquals("intercepted", response.data(), "data"))
+          .verifyComplete();
+
+      assertEquals(List.of(message.qualifier() + " complete"), intercepted, "intercepted");
+    }
+  }
+
   private static Context requestContext(ServiceMessage message, Principal principal) {
     return new RequestContext().headers(message.headers()).principal(principal);
   }
@@ -430,6 +521,22 @@ class ServiceMethodInvokerTest {
         dataDecoder,
         principalMapper,
         null);
+  }
+
+  private ServiceMethodInvoker serviceMethodInvoker(
+      Method method,
+      MethodInfo methodInfo,
+      PrincipalMapper principalMapper,
+      ServiceMethodInterceptor interceptor) {
+    return new ServiceMethodInvoker(
+        method,
+        stubService,
+        methodInfo,
+        DefaultErrorMapper.INSTANCE,
+        dataDecoder,
+        principalMapper,
+        null,
+        interceptor);
   }
 
   private static ServiceMessage serviceMessage(String action) {

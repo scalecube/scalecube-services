@@ -2,6 +2,7 @@ package io.scalecube.services;
 
 import io.scalecube.services.auth.PrincipalMapper;
 import io.scalecube.services.exceptions.ServiceProviderErrorMapper;
+import io.scalecube.services.methods.ServiceMethodInterceptor;
 import io.scalecube.services.transport.api.ServiceMessageDataDecoder;
 import java.util.Collections;
 import java.util.HashMap;
@@ -19,6 +20,7 @@ public class ServiceInfo {
   private final ServiceMessageDataDecoder dataDecoder;
   private final PrincipalMapper principalMapper;
   private final Logger logger;
+  private final ServiceMethodInterceptor interceptor;
 
   private ServiceInfo(Builder builder) {
     this.serviceInstance = builder.serviceInstance;
@@ -27,6 +29,7 @@ public class ServiceInfo {
     this.dataDecoder = builder.dataDecoder;
     this.principalMapper = builder.principalMapper;
     this.logger = builder.logger;
+    this.interceptor = builder.interceptor;
   }
 
   public static Builder from(ServiceInfo serviceInfo) {
@@ -61,6 +64,10 @@ public class ServiceInfo {
     return logger;
   }
 
+  public ServiceMethodInterceptor interceptor() {
+    return interceptor;
+  }
+
   @Override
   public String toString() {
     return new StringJoiner(", ", ServiceInfo.class.getSimpleName() + "[", "]")
@@ -70,6 +77,7 @@ public class ServiceInfo {
         .add("dataDecoder=" + dataDecoder)
         .add("principalMapper=" + principalMapper)
         .add("logger=" + logger)
+        .add("interceptor=" + interceptor)
         .toString();
   }
 
@@ -81,6 +89,7 @@ public class ServiceInfo {
     private ServiceMessageDataDecoder dataDecoder;
     private PrincipalMapper principalMapper;
     private Logger logger;
+    private ServiceMethodInterceptor interceptor;
 
     private Builder(ServiceInfo serviceInfo) {
       this.serviceInstance = serviceInfo.serviceInstance;
@@ -89,6 +98,7 @@ public class ServiceInfo {
       this.dataDecoder = serviceInfo.dataDecoder;
       this.principalMapper = serviceInfo.principalMapper;
       this.logger = serviceInfo.logger;
+      this.interceptor = serviceInfo.interceptor;
     }
 
     private Builder(Object serviceInstance) {
@@ -176,6 +186,17 @@ public class ServiceInfo {
       return this;
     }
 
+    /**
+     * Setter for {@code interceptor}. Overrides default {@code Microservices.interceptor}.
+     *
+     * @param interceptor interceptor of the service method invocations (optional)
+     * @return this
+     */
+    public Builder interceptor(ServiceMethodInterceptor interceptor) {
+      this.interceptor = interceptor;
+      return this;
+    }
+
     Builder errorMapperIfAbsent(ServiceProviderErrorMapper errorMapper) {
       if (this.errorMapper == null) {
         return errorMapper(errorMapper);
@@ -200,6 +221,13 @@ public class ServiceInfo {
     Builder loggerIfAbsent(Logger logger) {
       if (this.logger == null) {
         return logger(logger);
+      }
+      return this;
+    }
+
+    Builder interceptorIfAbsent(ServiceMethodInterceptor interceptor) {
+      if (this.interceptor == null) {
+        return interceptor(interceptor);
       }
       return this;
     }

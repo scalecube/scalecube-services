@@ -225,7 +225,8 @@ public class ServiceRegistryImpl implements ServiceRegistry {
                                   serviceInfo.errorMapper(),
                                   serviceInfo.dataDecoder(),
                                   serviceInfo.principalMapper(),
-                                  serviceInfo.logger());
+                                  serviceInfo.logger(),
+                                  serviceInfo.interceptor());
 
                           final List<ServiceMethodInvoker> methodInvokers;
                           if (methodInfo.dynamicQualifier() == null) {
