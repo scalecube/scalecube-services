@@ -11,8 +11,12 @@ import io.scalecube.services.api.ServiceMessage;
 import io.scalecube.services.gateway.client.GatewayClientCodec;
 import io.scalecube.services.transport.api.ClientChannel;
 import io.scalecube.services.transport.api.ClientTransport;
+import io.scalecube.services.transport.api.DataCodec;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -33,7 +37,6 @@ public final class WebsocketGatewayClientTransport implements ClientChannel, Cli
 
   private static final String STREAM_ID = "sid";
   private static final String CONTENT_TYPE = "application/json";
-  private static final WebsocketGatewayClientCodec CLIENT_CODEC = new WebsocketGatewayClientCodec();
   private static final int CONNECT_TIMEOUT_MILLIS = (int) Duration.ofSeconds(5).toMillis();
 
   private final GatewayClientCodec clientCodec;
@@ -47,7 +50,7 @@ public final class WebsocketGatewayClientTransport implements ClientChannel, Cli
   private volatile boolean closed;
 
   private WebsocketGatewayClientTransport(Builder builder) {
-    this.clientCodec = builder.clientCodec;
+    this.clientCodec = builder.resolveClientCodec();
     this.keepAliveInterval = builder.keepAliveInterval;
     this.operator = builder.operator;
     this.clientSession =
@@ -193,7 +196,8 @@ public final class WebsocketGatewayClientTransport implements ClientChannel, Cli
 
   public static class Builder {
 
-    private GatewayClientCodec clientCodec = CLIENT_CODEC;
+    private Collection<DataCodec> dataCodecs = DataCodec.defaults();
+    private GatewayClientCodec clientCodec;
     private Duration keepAliveInterval = Duration.ZERO;
     private Function<HttpClient, HttpClient> operator = client -> client;
 
@@ -201,6 +205,15 @@ public final class WebsocketGatewayClientTransport implements ClientChannel, Cli
 
     public Builder clientCodec(GatewayClientCodec clientCodec) {
       this.clientCodec = clientCodec;
+      return this;
+    }
+
+    public Builder dataCodecs(DataCodec... dataCodecs) {
+      return dataCodecs(Arrays.asList(Objects.requireNonNull(dataCodecs, "dataCodecs")));
+    }
+
+    public Builder dataCodecs(Collection<DataCodec> dataCodecs) {
+      this.dataCodecs = Objects.requireNonNull(dataCodecs, "dataCodecs");
       return this;
     }
 
@@ -236,6 +249,10 @@ public final class WebsocketGatewayClientTransport implements ClientChannel, Cli
 
     public WebsocketGatewayClientTransport build() {
       return new WebsocketGatewayClientTransport(this);
+    }
+
+    private GatewayClientCodec resolveClientCodec() {
+      return clientCodec != null ? clientCodec : new WebsocketGatewayClientCodec(dataCodecs);
     }
   }
 }

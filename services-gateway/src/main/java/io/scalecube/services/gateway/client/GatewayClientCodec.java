@@ -3,6 +3,7 @@ package io.scalecube.services.gateway.client;
 import io.netty.buffer.ByteBuf;
 import io.scalecube.services.api.ServiceMessage;
 import io.scalecube.services.exceptions.MessageCodecException;
+import io.scalecube.services.transport.api.DataCodec;
 import java.lang.reflect.Type;
 
 public interface GatewayClientCodec {
@@ -17,7 +18,7 @@ public interface GatewayClientCodec {
    */
   default ServiceMessage decodeData(ServiceMessage message, Type dataType)
       throws MessageCodecException {
-    return ServiceMessageCodec.decodeData(message, dataType);
+    return ServiceMessageCodec.decodeData(DataCodec.defaults(), message, dataType);
   }
 
   /**

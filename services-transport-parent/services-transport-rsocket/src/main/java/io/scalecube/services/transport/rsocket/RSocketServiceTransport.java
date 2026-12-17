@@ -15,6 +15,8 @@ import io.scalecube.services.transport.api.ServiceTransport;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.ThreadFactory;
 import java.util.function.Function;
@@ -51,7 +53,7 @@ public class RSocketServiceTransport implements ServiceTransport {
 
   private int numOfWorkers;
   private HeadersCodec headersCodec = HeadersCodec.DEFAULT_INSTANCE;
-  private Collection<DataCodec> dataCodecs = DataCodec.getAllInstances();
+  private Collection<DataCodec> dataCodecs;
   private CredentialsSupplier credentialsSupplier;
   private Authenticator authenticator;
   private Collection<String> allowedRoles;
@@ -155,17 +157,6 @@ public class RSocketServiceTransport implements ServiceTransport {
    */
   public RSocketServiceTransport headersCodec(HeadersCodec headersCodec) {
     this.headersCodec = headersCodec;
-    return this;
-  }
-
-  /**
-   * Setter for {@code dataCodecs}.
-   *
-   * @param dataCodecs set of data codecs
-   * @return this
-   */
-  public RSocketServiceTransport dataCodecs(Collection<DataCodec> dataCodecs) {
-    this.dataCodecs = dataCodecs;
     return this;
   }
 
@@ -312,7 +303,8 @@ public class RSocketServiceTransport implements ServiceTransport {
   }
 
   @Override
-  public ServiceTransport start() {
+  public ServiceTransport start(Collection<DataCodec> dataCodecs) {
+    this.dataCodecs = List.copyOf(Objects.requireNonNull(dataCodecs, "dataCodecs"));
     eventLoopGroup = newEventLoopGroup();
     clientLoopResources = DelegatedLoopResources.newClientLoopResources(eventLoopGroup);
     serverLoopResources = DelegatedLoopResources.newServerLoopResources(eventLoopGroup);

@@ -54,7 +54,7 @@ class RSocketClientTransportConnectionTest {
     transport =
         new RSocketClientTransport(
             HeadersCodec.DEFAULT_INSTANCE,
-            DataCodec.getAllInstances(),
+            DataCodec.defaults(),
             address -> recording(factory.clientTransport(address)),
             null,
             null,

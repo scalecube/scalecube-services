@@ -18,8 +18,13 @@ import io.scalecube.services.exceptions.DefaultErrorMapper;
 import io.scalecube.services.exceptions.ServiceProviderErrorMapper;
 import io.scalecube.services.gateway.Gateway;
 import io.scalecube.services.registry.api.ServiceRegistry;
+import io.scalecube.services.transport.api.DataCodec;
+import io.scalecube.services.transport.api.ServiceMessageDataDecoder;
 import java.net.InetSocketAddress;
+import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import reactor.netty.DisposableServer;
@@ -35,7 +40,8 @@ public class HttpGateway implements Gateway {
   private final String id;
   private final int port;
   private final Function<ServiceCall, ServiceCall> callFactory;
-  private final HttpGatewayMessageHandler messageHandler;
+  private final BiFunction<ServiceMessageDataDecoder, Collection<DataCodec>, HttpGatewayMessageHandler>
+      messageHandlerFactory;
   private final ServiceProviderErrorMapper errorMapper;
   private final HttpGatewayAuthenticator authenticator;
   private final boolean corsEnabled;
@@ -50,7 +56,7 @@ public class HttpGateway implements Gateway {
     this.id = builder.id;
     this.port = builder.port;
     this.callFactory = builder.callFactory;
-    this.messageHandler = builder.messageHandler;
+    this.messageHandlerFactory = builder.resolveMessageHandlerFactory();
     this.errorMapper = builder.errorMapper;
     this.authenticator = builder.authenticator;
     this.corsEnabled = builder.corsEnabled;
@@ -69,7 +75,13 @@ public class HttpGateway implements Gateway {
   }
 
   @Override
-  public Gateway start(ServiceCall call, ServiceRegistry serviceRegistry) {
+  public Gateway start(
+      ServiceCall call, ServiceRegistry serviceRegistry, Collection<DataCodec> dataCodecs) {
+    final var instanceCodecs = DataCodec.withDefaults(dataCodecs).values();
+    final var appliedCall = callFactory.apply(call);
+    final var messageHandler =
+        messageHandlerFactory.apply(appliedCall.dataDecoder(), instanceCodecs);
+
     loopResources =
         LoopResources.create(id + ":" + port, LoopResources.DEFAULT_IO_WORKER_COUNT, true);
 
@@ -86,12 +98,13 @@ public class HttpGateway implements Gateway {
                   })
               .handle(
                   new HttpGatewayAcceptor(
-                      callFactory.apply(call),
+                      appliedCall,
                       serviceRegistry,
                       messageHandler,
                       errorMapper,
                       authenticator,
-                      maxRequestSize))
+                      maxRequestSize,
+                      instanceCodecs))
               .httpFormDecoder(
                   builder -> {
                     if (formDecoderBuilder != null) {
@@ -138,6 +151,8 @@ public class HttpGateway implements Gateway {
     private int port;
     private Function<ServiceCall, ServiceCall> callFactory = call -> call;
     private HttpGatewayMessageHandler messageHandler = HttpGatewayMessageHandler.DEFAULT_INSTANCE;
+    private BiFunction<ServiceMessageDataDecoder, Collection<DataCodec>, HttpGatewayMessageHandler>
+        messageHandlerFactory;
     private ServiceProviderErrorMapper errorMapper = DefaultErrorMapper.INSTANCE;
     private HttpGatewayAuthenticator authenticator = HttpGatewayAuthenticator.DEFAULT_INSTANCE;
     private boolean corsEnabled = false;
@@ -182,8 +197,34 @@ public class HttpGateway implements Gateway {
     }
 
     public Builder messageHandler(HttpGatewayMessageHandler messageHandler) {
-      this.messageHandler = messageHandler;
+      this.messageHandler = Objects.requireNonNull(messageHandler, "messageHandler");
+      this.messageHandlerFactory = null;
       return this;
+    }
+
+    /**
+     * Configures a factory that constructs {@link HttpGatewayMessageHandler} with the instance's
+     * {@link ServiceMessageDataDecoder} and {@link DataCodec} collection at gateway start.
+     *
+     * @param messageHandlerFactory factory receiving the instance's decoder and codecs
+     * @return this
+     */
+    public Builder messageHandler(
+        BiFunction<ServiceMessageDataDecoder, Collection<DataCodec>, HttpGatewayMessageHandler>
+            messageHandlerFactory) {
+      this.messageHandlerFactory =
+          Objects.requireNonNull(messageHandlerFactory, "messageHandlerFactory");
+      this.messageHandler = null;
+      return this;
+    }
+
+    private BiFunction<ServiceMessageDataDecoder, Collection<DataCodec>, HttpGatewayMessageHandler>
+        resolveMessageHandlerFactory() {
+      if (messageHandlerFactory != null) {
+        return messageHandlerFactory;
+      }
+      final var fixedHandler = messageHandler;
+      return (dataDecoder, dataCodecs) -> fixedHandler;
     }
 
     public ServiceProviderErrorMapper errorMapper() {

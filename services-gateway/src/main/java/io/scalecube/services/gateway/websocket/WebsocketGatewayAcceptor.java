@@ -23,6 +23,8 @@ import io.scalecube.services.exceptions.ServiceUnavailableException;
 import io.scalecube.services.exceptions.UnauthorizedException;
 import io.scalecube.services.gateway.GatewaySessionHandler;
 import io.scalecube.services.gateway.ReferenceCountUtil;
+import io.scalecube.services.transport.api.DataCodec;
+import java.util.Collection;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -50,7 +52,7 @@ public class WebsocketGatewayAcceptor
 
   private static final AtomicLong SESSION_ID_GENERATOR = new AtomicLong(System.currentTimeMillis());
 
-  private final WebsocketServiceMessageCodec messageCodec = new WebsocketServiceMessageCodec();
+  private final WebsocketServiceMessageCodec messageCodec;
   private final ServiceCall serviceCall;
   private final GatewaySessionHandler gatewayHandler;
   private final ServiceProviderErrorMapper errorMapper;
@@ -61,14 +63,17 @@ public class WebsocketGatewayAcceptor
    * @param serviceCall service call
    * @param gatewayHandler gateway handler
    * @param errorMapper error mapper
+   * @param dataCodecs instance data codecs
    */
   public WebsocketGatewayAcceptor(
       ServiceCall serviceCall,
       GatewaySessionHandler gatewayHandler,
-      ServiceProviderErrorMapper errorMapper) {
+      ServiceProviderErrorMapper errorMapper,
+      Collection<DataCodec> dataCodecs) {
     this.serviceCall = Objects.requireNonNull(serviceCall, "serviceCall");
     this.gatewayHandler = Objects.requireNonNull(gatewayHandler, "gatewayHandler");
     this.errorMapper = Objects.requireNonNull(errorMapper, "errorMapper");
+    this.messageCodec = new WebsocketServiceMessageCodec(dataCodecs);
   }
 
   @Override

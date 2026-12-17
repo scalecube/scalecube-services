@@ -13,6 +13,8 @@ import io.scalecube.services.annotations.BeforeDestroy;
 import io.scalecube.services.annotations.Service;
 import io.scalecube.services.gateway.Gateway;
 import io.scalecube.services.registry.api.ServiceRegistry;
+import io.scalecube.services.transport.api.DataCodec;
+import java.util.Collection;
 import java.util.ConcurrentModificationException;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -75,7 +77,9 @@ public class ServiceLifecycleAnnotationsTest {
 
                                   @Override
                                   public Gateway start(
-                                      ServiceCall call, ServiceRegistry serviceRegistry) {
+                                      ServiceCall call,
+                                      ServiceRegistry serviceRegistry,
+                                      Collection<DataCodec> dataCodecs) {
                                     throw exception;
                                   }
 

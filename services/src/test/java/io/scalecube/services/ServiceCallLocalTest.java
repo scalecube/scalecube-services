@@ -29,6 +29,7 @@ import io.scalecube.services.sut.GreetingRequest;
 import io.scalecube.services.sut.GreetingResponse;
 import io.scalecube.services.sut.GreetingService;
 import io.scalecube.services.sut.GreetingServiceImpl;
+import io.scalecube.services.transport.api.DataCodec;
 import io.scalecube.services.transport.rsocket.RSocketServiceTransport;
 import io.scalecube.transport.netty.websocket.WebsocketTransportFactory;
 import java.time.Duration;
@@ -195,7 +196,7 @@ public class ServiceCallLocalTest {
                 message -> {
                   throw new RuntimeException("custom error mapper");
                 })
-            .transport(new RSocketServiceTransport().start().clientTransport())
+            .transport(new RSocketServiceTransport().start(DataCodec.defaults()).clientTransport())
             .router(ServiceCallLocalTest::route)
             .api(GreetingService.class);
 
