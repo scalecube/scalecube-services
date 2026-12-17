@@ -15,8 +15,8 @@ A service cannot add this in one place itself:
   registering a decorator or a dynamic proxy instead of the service drops the auth annotations and
   silently disables role checks.
 
-The workaround is to decorate the publisher in every service method by hand. exchange-history-service
-does this in 66 report handlers to write a per-request access log.
+The workaround is to decorate the publisher in every service method by hand, which repeats the same
+call in every method and misses methods added later.
 
 ## Alternatives considered
 
@@ -51,8 +51,7 @@ service method returns:
 - Requests rejected before the method runs (principal mapping, `deferSecured`) are not seen by the
   interceptor.
 - The interceptor can change responses and errors; it owns that responsibility.
-- Consumers drop per-method decoration: exchange-history-service replaces its 66 `.transform(...)`
-  calls with one `defaultInterceptor`.
+- Consumers replace per-method decoration with one `defaultInterceptor`.
 
 ## References
 
