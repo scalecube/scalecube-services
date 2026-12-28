@@ -1,10 +1,12 @@
 package io.scalecube.services.transport.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -35,6 +37,27 @@ class JdkHeadersCodecTest {
         Collections.singletonMap("", ""),
         Collections.singletonMap("header", ""),
         Collections.singletonMap("", "value"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("malformedProvider")
+  void testMalformed(int[] ints) {
+    final var buffer = ByteBuffer.allocate(ints.length * Integer.BYTES);
+    for (int i : ints) {
+      buffer.putInt(i);
+    }
+    assertThrows(
+        IOException.class, () -> codec.decode(new ByteArrayInputStream(buffer.array())));
+  }
+
+  static Stream<int[]> malformedProvider() {
+    return Stream.of(
+        new int[] {-1}, // number of headers is negative
+        new int[] {Integer.MAX_VALUE}, // no headers
+        new int[] {1, -1}, // name length is negative
+        new int[] {1, Integer.MAX_VALUE}, // no name
+        new int[] {1, Integer.MAX_VALUE, 0}, // name is truncated
+        new int[] {1, 0, Integer.MAX_VALUE}); // no value
   }
 
   private Map<String, String> writeAndRead(Map<String, String> headers) throws IOException {

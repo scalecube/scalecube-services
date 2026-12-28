@@ -2,6 +2,8 @@ package io.scalecube.services.transport.api;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.ObjectInputStream;
@@ -68,17 +70,16 @@ public class JdkCodec implements DataCodec, HeadersCodec {
     if (stream.available() < 1) {
       return Collections.emptyMap();
     }
-    int size = readInt(stream);
-    Map<String, String> headers = new HashMap<>(size);
+    final var in = new DataInputStream(stream);
+    int size = in.readInt();
+    if (size < 0) {
+      throw new IOException("Wrong number of headers: " + size);
+    }
+    // size and lengths come from the peer: never allocate by them, only by the bytes received
+    final var headers = new HashMap<String, String>();
     for (int i = 0; i < size; i++) {
-      int nameLength = readInt(stream);
-      byte[] nameBytes = new byte[nameLength];
-      stream.read(nameBytes);
-      String name = new String(nameBytes, UTF_8);
-      int valueLength = readInt(stream);
-      byte[] valueBytes = new byte[valueLength];
-      stream.read(valueBytes);
-      String value = new String(valueBytes, UTF_8);
+      final var name = readString(in);
+      final var value = readString(in);
       headers.put(name, value);
     }
     return headers;
@@ -90,11 +91,15 @@ public class JdkCodec implements DataCodec, HeadersCodec {
     }
   }
 
-  private Integer readInt(InputStream stream) throws IOException {
-    int r = 0;
-    for (int i = Integer.BYTES - 1; i >= 0; i--) {
-      r = r | ((stream.read() & 0xFF) << i * Byte.SIZE);
+  private static String readString(DataInputStream in) throws IOException {
+    final var length = in.readInt();
+    if (length < 0) {
+      throw new IOException("Wrong header length: " + length);
     }
-    return r;
+    final var bytes = in.readNBytes(length);
+    if (bytes.length < length) {
+      throw new EOFException("Header is truncated: " + bytes.length + " of " + length + " bytes");
+    }
+    return new String(bytes, UTF_8);
   }
 }
