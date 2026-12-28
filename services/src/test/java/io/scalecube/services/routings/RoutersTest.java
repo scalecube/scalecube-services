@@ -2,6 +2,7 @@ package io.scalecube.services.routings;
 
 import static io.scalecube.services.TestRequests.GREETING_REQUEST_REQ;
 import static io.scalecube.services.TestRequests.GREETING_REQUEST_REQ2;
+import static io.scalecube.services.transport.jackson.JacksonCodec.CONTENT_TYPE;
 import static java.util.Arrays.asList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -14,11 +15,16 @@ import io.scalecube.services.Microservices;
 import io.scalecube.services.Microservices.Context;
 import io.scalecube.services.Reflect;
 import io.scalecube.services.ServiceCall;
+import io.scalecube.services.ServiceEndpoint;
 import io.scalecube.services.ServiceInfo;
 import io.scalecube.services.ServiceReference;
+import io.scalecube.services.ServiceRegistration;
 import io.scalecube.services.api.ServiceMessage;
 import io.scalecube.services.discovery.ScalecubeServiceDiscovery;
+import io.scalecube.services.methods.ServiceMethodDefinition;
+import io.scalecube.services.registry.ServiceRegistryImpl;
 import io.scalecube.services.routing.RandomServiceRouter;
+import io.scalecube.services.routing.RoundRobinServiceRouter;
 import io.scalecube.services.routing.Routers;
 import io.scalecube.services.routings.sut.CanaryService;
 import io.scalecube.services.routings.sut.DummyRouter;
@@ -33,8 +39,11 @@ import io.scalecube.services.transport.rsocket.RSocketServiceTransport;
 import io.scalecube.transport.netty.websocket.WebsocketTransportFactory;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -158,6 +167,34 @@ public class RoutersTest {
             .data();
 
     assertNotEquals(result1.sender(), result2.sender());
+  }
+
+  @Test
+  public void test_round_robin_with_path_params() {
+    final var serviceRegistry = new ServiceRegistryImpl();
+    for (int i = 0; i < 3; i++) {
+      serviceRegistry.registerService(
+          ServiceEndpoint.builder()
+              .id("endpoint" + i)
+              .name("app-service-" + i)
+              .address(Address.create("endpoint" + i, 4848))
+              .contentTypes(Set.of(CONTENT_TYPE))
+              .serviceRegistrations(
+                  List.of(
+                      new ServiceRegistration(
+                          "users", Map.of(), List.of(ServiceMethodDefinition.fromAction(":id")))))
+              .build());
+    }
+
+    final var router = new RoundRobinServiceRouter();
+    final var requestsByEndpoint = new TreeMap<String, Integer>();
+    for (int id = 0; id < 30; id++) {
+      final var request = ServiceMessage.builder().qualifier("users/" + id).build();
+      final var service = router.route(serviceRegistry, request).orElseThrow();
+      requestsByEndpoint.merge(service.endpointId(), 1, Integer::sum);
+    }
+
+    assertEquals(Map.of("endpoint0", 10, "endpoint1", 10, "endpoint2", 10), requestsByEndpoint);
   }
 
   @Test

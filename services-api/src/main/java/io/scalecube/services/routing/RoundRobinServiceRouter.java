@@ -21,8 +21,8 @@ public class RoundRobinServiceRouter implements Router {
     } else if (serviceInstances.size() == 1) {
       return Optional.of(serviceInstances.get(0));
     } else {
-      AtomicInteger counter =
-          counterByServiceName.computeIfAbsent(request.qualifier(), or -> new AtomicInteger());
+      final var qualifier = serviceInstances.get(0).qualifier();
+      final var counter = counterByServiceName.computeIfAbsent(qualifier, q -> new AtomicInteger());
       int index = (counter.incrementAndGet() & Integer.MAX_VALUE) % serviceInstances.size();
       return Optional.of(serviceInstances.get(index));
     }
