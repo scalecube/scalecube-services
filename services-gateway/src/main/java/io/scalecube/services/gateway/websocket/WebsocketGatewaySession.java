@@ -79,7 +79,7 @@ public final class WebsocketGatewaySession implements GatewaySession {
    * @return flux websocket {@link ByteBuf}
    */
   public Flux<ByteBuf> receive() {
-    return inbound.receive().retain();
+    return inbound.aggregateFrames().receive().retain();
   }
 
   /**
