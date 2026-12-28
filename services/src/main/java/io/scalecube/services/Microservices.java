@@ -284,7 +284,6 @@ public class Microservices implements AutoCloseable {
     disposables.add(
         serviceDiscovery
             .listen()
-            .subscribeOn(scheduler)
             .publishOn(scheduler)
             .doOnNext(this::onDiscoveryEvent)
             .doOnNext(
