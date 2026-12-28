@@ -148,18 +148,22 @@ public class HttpGatewayAcceptor
                           final var fileUpload = files.get(0);
                           final var filename = fileUpload.getFilename();
 
+                          final var message =
+                              messageHandler.mapMessage(
+                                  httpRequest,
+                                  toMessage(
+                                      httpRequest,
+                                      builder ->
+                                          builder
+                                              .headers(principal)
+                                              .header(HEADER_UPLOAD_FILENAME, filename)
+                                              .data(Unpooled.EMPTY_BUFFER)));
+                          messageHandler.onRequest(httpRequest, Unpooled.EMPTY_BUFFER, message);
+
                           return serviceCall
                               .requestBidirectional(
                                   createFileFlux(fileUpload)
-                                      .map(
-                                          data ->
-                                              toMessage(
-                                                  httpRequest,
-                                                  builder ->
-                                                      builder
-                                                          .headers(principal)
-                                                          .header(HEADER_UPLOAD_FILENAME, filename)
-                                                          .data(data))))
+                                      .map(data -> ServiceMessage.from(message).data(data).build()))
                               .last()
                               .flatMap(
                                   response ->
