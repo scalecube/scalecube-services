@@ -3,6 +3,7 @@ package io.scalecube.services.methods;
 import static io.scalecube.services.auth.Principal.NULL_PRINCIPAL;
 import static io.scalecube.services.methods.StubService.NAMESPACE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -20,6 +21,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -276,6 +278,43 @@ class ServiceMethodInvokerTest {
           .verifyComplete();
 
       assertEquals(List.of(message), released, "released messages");
+    }
+
+    @Test
+    @DisplayName("invokeBidirectional() doesn't call the service method when auth fails")
+    void testBidirectionalAuthFailureDoesNotCallMethod() throws Exception {
+      final var methodName = "invokeBidirectionalWithAuthContext";
+      final var method = StubService.class.getMethod(methodName, Flux.class);
+      final var methodInfo = getMethodInfo(stubService, methodName);
+      final var message = serviceMessage(methodName);
+      final var called = new AtomicBoolean();
+      final var service =
+          new StubServiceImpl() {
+            @Override
+            public Flux<String> invokeBidirectionalWithAuthContext(Flux<String> request) {
+              called.set(true);
+              return Flux.empty();
+            }
+          };
+
+      serviceMethodInvoker =
+          new ServiceMethodInvoker(
+              method,
+              service,
+              methodInfo,
+              DefaultErrorMapper.INSTANCE,
+              dataDecoder,
+              context -> Mono.just(NULL_PRINCIPAL),
+              null);
+
+      StepVerifier.create(
+              serviceMethodInvoker
+                  .invokeBidirectional(Flux.just(message))
+                  .contextWrite(requestContext(message, NULL_PRINCIPAL)))
+          .assertNext(assertError(403, "Insufficient permissions"))
+          .verifyComplete();
+
+      assertFalse(called.get(), "service method called");
     }
 
     @Test

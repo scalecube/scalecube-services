@@ -221,7 +221,8 @@ public class ServiceMethodInvoker {
                                                               ? Flux.empty()
                                                               : messages)
                                                   .map(this::toRequest)
-                                                  .transform(this::invokeRequest)
+                                                  // deferred: only after requestContext() check
+                                                  .transformDeferred(this::invokeRequest)
                                                   .transform(this::interceptMany))
                                           .contextWrite(
                                               enhanceRequestContext(context, request, principal)))
