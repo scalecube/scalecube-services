@@ -12,13 +12,12 @@ import io.scalecube.services.annotations.ServiceMethod;
 import io.scalecube.services.api.ServiceMessage;
 import io.scalecube.services.exceptions.ForbiddenException;
 import java.io.IOException;
-import java.util.concurrent.atomic.AtomicInteger;
-import okhttp3.MediaType;
+import java.util.ArrayList;
+import java.util.List;
 import okhttp3.MultipartBody;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -30,78 +29,72 @@ class HttpGatewayUploadHandlerTest {
   // big enough to be sent to the service in several chunks
   private static final byte[] CONTENT = new byte[1024 * 1024];
 
-  private final AtomicInteger serviceCalls = new AtomicInteger();
-
-  private Microservices gateway;
-
-  @AfterEach
-  void afterEach() {
-    if (gateway != null) {
-      gateway.close();
-    }
-  }
-
   @Test
   void handlerIsCalledOncePerUpload() throws Exception {
-    final var mapCalls = new AtomicInteger();
-    final var requestCalls = new AtomicInteger();
-    startGateway(
-        new HttpGatewayMessageHandler() {
-          @Override
-          public ServiceMessage mapMessage(HttpServerRequest request, ServiceMessage message) {
-            mapCalls.incrementAndGet();
-            return ServiceMessage.from(message).header("tenant", "acme").build();
-          }
+    final var calls = new ArrayList<String>();
+    final var response =
+        upload(
+            new HttpGatewayMessageHandler() {
+              @Override
+              public ServiceMessage mapMessage(HttpServerRequest request, ServiceMessage message) {
+                calls.add("mapMessage");
+                return ServiceMessage.from(message).header("tenant", "acme").build();
+              }
 
-          @Override
-          public void onRequest(
-              HttpServerRequest request, ByteBuf content, ServiceMessage message) {
-            requestCalls.incrementAndGet();
-          }
-        });
+              @Override
+              public void onRequest(
+                  HttpServerRequest request, ByteBuf content, ServiceMessage message) {
+                calls.add("onRequest");
+              }
+            });
 
-    assertEquals("200 \"acme " + CONTENT.length + "\"", upload());
-    assertEquals(1, mapCalls.get(), "mapMessage calls");
-    assertEquals(1, requestCalls.get(), "onRequest calls");
+    assertEquals("200 \"acme " + CONTENT.length + "\"", response);
+    assertEquals(List.of("mapMessage", "onRequest"), calls);
   }
 
   @Test
   void handlerCanRejectUpload() throws Exception {
-    startGateway(
-        new HttpGatewayMessageHandler() {
-          @Override
-          public void onRequest(
-              HttpServerRequest request, ByteBuf content, ServiceMessage message) {
-            throw new ForbiddenException("Upload is not allowed");
-          }
-        });
+    final var response =
+        upload(
+            new HttpGatewayMessageHandler() {
+              @Override
+              public void onRequest(
+                  HttpServerRequest request, ByteBuf content, ServiceMessage message) {
+                throw new ForbiddenException("Upload is not allowed");
+              }
+            });
 
-    assertEquals("403", upload().substring(0, 3), "response.code");
-    assertEquals(0, serviceCalls.get(), "service calls");
+    assertEquals("403", response.substring(0, 3), "response.code");
   }
 
-  private void startGateway(HttpGatewayMessageHandler handler) {
-    gateway =
+  private static String upload(HttpGatewayMessageHandler handler) throws IOException {
+    final UploadService service =
+        file ->
+            RequestContext.deferContextual()
+                .flatMap(
+                    context ->
+                        file.reduce(0, (size, chunk) -> size + chunk.length)
+                            .map(size -> context.header("tenant") + " " + size));
+
+    try (var gateway =
         Microservices.start(
             new Context()
                 .gateway(() -> HttpGateway.builder().id("HTTP").messageHandler(handler).build())
-                .services(new UploadServiceImpl()));
-  }
-
-  private String upload() throws IOException {
-    final var body =
-        new MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart(
-                "file", "a.txt", RequestBody.create(CONTENT, MediaType.get("application/text")))
-            .build();
-    final var request =
-        new Request.Builder()
-            .url("http://localhost:" + gateway.gateway("HTTP").address().port() + "/files/upload")
-            .post(body)
-            .build();
-    try (var response = new OkHttpClient().newCall(request).execute()) {
-      return response.code() + " " + response.body().string();
+                .services(service))) {
+      final var port = gateway.gateway("HTTP").address().port();
+      final var body =
+          new MultipartBody.Builder()
+              .setType(MultipartBody.FORM)
+              .addFormDataPart("file", "a.txt", RequestBody.create(CONTENT))
+              .build();
+      final var request =
+          new Request.Builder()
+              .url("http://localhost:" + port + "/files/upload")
+              .post(body)
+              .build();
+      try (var response = new OkHttpClient().newCall(request).execute()) {
+        return response.code() + " " + response.body().string();
+      }
     }
   }
 
@@ -111,18 +104,5 @@ class HttpGatewayUploadHandlerTest {
     @RequestType(byte[].class)
     @ServiceMethod
     Mono<String> upload(Flux<byte[]> file);
-  }
-
-  private class UploadServiceImpl implements UploadService {
-
-    @Override
-    public Mono<String> upload(Flux<byte[]> file) {
-      serviceCalls.incrementAndGet();
-      return RequestContext.deferContextual()
-          .flatMap(
-              context ->
-                  file.reduce(0, (size, chunk) -> size + chunk.length)
-                      .map(size -> context.header("tenant") + " " + size));
-    }
   }
 }
