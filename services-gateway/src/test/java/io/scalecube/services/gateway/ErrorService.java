@@ -13,4 +13,7 @@ public interface ErrorService {
 
   @ServiceMethod
   Mono<String> oneError();
+
+  @ServiceMethod
+  Mono<Object> notEncodable();
 }
