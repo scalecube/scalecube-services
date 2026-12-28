@@ -202,7 +202,8 @@ public class WebsocketGatewayAcceptor
                   .send(toErrorResponse(errorMapper, wex.request(), wex.getCause()))
                   .contextWrite(context)
                   .subscribe();
-            });
+            })
+        .onErrorComplete();
   }
 
   private void onRequest(WebsocketGatewaySession session, ServiceMessage request, Context context) {
@@ -233,6 +234,7 @@ public class WebsocketGatewayAcceptor
                       .contextWrite(context)
                       .subscribe();
                 })
+            .onErrorComplete()
             .doOnTerminate(
                 () -> {
                   if (!receivedError.get()) {

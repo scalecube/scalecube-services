@@ -164,6 +164,7 @@ public class RSocketClientTransport implements ClientTransport {
                       ex ->
                           LOGGER.warn(
                               "Exception occurred ({}), cause: {}", destination, ex.toString()))
+                  .onErrorComplete()
                   .subscribe();
               // connect completed after close(), which has already disposed the tracked connections
               if (closed) {
