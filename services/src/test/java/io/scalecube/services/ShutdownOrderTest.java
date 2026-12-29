@@ -57,7 +57,7 @@ class ShutdownOrderTest {
         .transport(
             new RSocketClientTransport(
                 HeadersCodec.DEFAULT_INSTANCE,
-                DataCodec.getAllInstances(),
+                DataCodec.defaults(),
                 RSocketClientTransportFactory.websocket().apply(loopResources),
                 null,
                 null,

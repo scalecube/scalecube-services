@@ -21,8 +21,11 @@ import io.netty.buffer.ByteBufOutputStream;
 import io.scalecube.services.api.ServiceMessage;
 import io.scalecube.services.exceptions.MessageCodecException;
 import io.scalecube.services.gateway.ReferenceCountUtil;
+import io.scalecube.services.transport.api.DataCodec;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Map.Entry;
 
 public final class WebsocketServiceMessageCodec {
@@ -31,13 +34,24 @@ public final class WebsocketServiceMessageCodec {
 
   private static final MappingJsonFactory jsonFactory = new MappingJsonFactory(objectMapper);
 
+  private final Map<String, DataCodec> dataCodecs;
   private final boolean releaseDataOnEncode;
 
   public WebsocketServiceMessageCodec() {
-    this(true /*always release by default*/);
+    this(DataCodec.defaults(), true /*always release by default*/);
   }
 
   public WebsocketServiceMessageCodec(boolean releaseDataOnEncode) {
+    this(DataCodec.defaults(), releaseDataOnEncode);
+  }
+
+  public WebsocketServiceMessageCodec(Collection<DataCodec> dataCodecs) {
+    this(dataCodecs, true /*always release by default*/);
+  }
+
+  public WebsocketServiceMessageCodec(
+      Collection<DataCodec> dataCodecs, boolean releaseDataOnEncode) {
+    this.dataCodecs = DataCodec.withDefaults(dataCodecs);
     this.releaseDataOnEncode = releaseDataOnEncode;
   }
 
@@ -88,7 +102,19 @@ public final class WebsocketServiceMessageCodec {
             }
           }
         } else {
-          generator.writeObjectField(GatewayMessages.DATA_FIELD, data);
+          final String contentType = message.dataFormatOrDefault();
+          final DataCodec dataCodec = dataCodecs.get(contentType);
+          if (dataCodec != null) {
+            generator.writeFieldName(GatewayMessages.DATA_FIELD);
+            generator.writeRaw(":");
+            generator.flush();
+            dataCodec.encode(new ByteBufOutputStream(byteBuf), data);
+          } else if (ServiceMessage.DEFAULT_DATA_FORMAT.equals(contentType)) {
+            generator.writeObjectField(GatewayMessages.DATA_FIELD, data);
+          } else {
+            throw new IllegalArgumentException(
+                "[encode] dataCodec not found for '" + contentType + "'");
+          }
         }
       }
 

@@ -381,7 +381,7 @@ final class AuthTest {
         .transport(
             new RSocketClientTransport(
                 HeadersCodec.DEFAULT_INSTANCE,
-                DataCodec.getAllInstances(),
+                DataCodec.defaults(),
                 RSocketClientTransportFactory.websocket().apply(LOOP_RESOURCE),
                 credentialsSupplier,
                 serviceRole != null ? List.of(serviceRole) : null))
