@@ -35,6 +35,8 @@ import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Operators;
+import reactor.core.scheduler.Schedulers;
+import reactor.netty.Connection;
 import reactor.netty.DisposableChannel;
 import reactor.netty.channel.AbortedException;
 import reactor.netty.http.server.HttpServerRequest;
@@ -75,6 +77,7 @@ public class WebsocketGatewayAcceptor
   public Publisher<Void> apply(HttpServerRequest httpRequest, HttpServerResponse httpResponse) {
     final Map<String, String> headers = computeHeaders(httpRequest.requestHeaders());
     final long sessionId = SESSION_ID_GENERATOR.incrementAndGet();
+    final var eventLoop = Schedulers.fromExecutor(((Connection) httpRequest).channel().eventLoop());
 
     return gatewayHandler
         .onConnectionOpen(sessionId, headers)
@@ -87,17 +90,19 @@ public class WebsocketGatewayAcceptor
                     .subscribe())
         .then(
             Mono.defer(
-                () ->
-                    httpResponse.sendWebsocket(
-                        (WebsocketInbound inbound, WebsocketOutbound outbound) ->
-                            onConnect(
-                                new WebsocketGatewaySession(
-                                    sessionId,
-                                    messageCodec,
-                                    headers,
-                                    inbound,
-                                    outbound,
-                                    gatewayHandler)))))
+                    () ->
+                        httpResponse.sendWebsocket(
+                            (WebsocketInbound inbound, WebsocketOutbound outbound) ->
+                                onConnect(
+                                    new WebsocketGatewaySession(
+                                        sessionId,
+                                        messageCodec,
+                                        headers,
+                                        inbound,
+                                        outbound,
+                                        gatewayHandler))))
+                // upgrade on the event loop, or the client's first frame can be lost
+                .subscribeOn(eventLoop))
         .onErrorResume(throwable -> Mono.empty());
   }
 
