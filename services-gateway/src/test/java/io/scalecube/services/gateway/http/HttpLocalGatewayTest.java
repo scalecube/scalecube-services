@@ -139,6 +139,21 @@ class HttpLocalGatewayTest {
   }
 
   @Test
+  void shouldReturnInternalServerErrorWhenResponseIsNotEncodable() {
+    final var request =
+        ServiceMessage.builder()
+            .qualifier(Qualifier.asString(ErrorService.class.getName(), "notEncodable"))
+            .build();
+    StepVerifier.create(serviceCall.requestOne(request, Object.class))
+        .expectErrorSatisfies(
+            throwable -> {
+              assertEquals(InternalServiceException.class, throwable.getClass());
+              assertEquals("Failed to encode data", throwable.getMessage());
+            })
+        .verify(TIMEOUT);
+  }
+
+  @Test
   void shouldSuccessfullyReuseServiceProxy() {
     StepVerifier.create(greetingService.one("hello"))
         .expectNext("Echo:hello")

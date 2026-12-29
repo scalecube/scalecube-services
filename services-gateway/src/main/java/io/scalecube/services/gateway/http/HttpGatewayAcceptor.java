@@ -27,6 +27,7 @@ import io.scalecube.services.api.ServiceMessage;
 import io.scalecube.services.api.ServiceMessage.Builder;
 import io.scalecube.services.exceptions.BadRequestException;
 import io.scalecube.services.exceptions.InternalServiceException;
+import io.scalecube.services.exceptions.MessageCodecException;
 import io.scalecube.services.exceptions.ServiceProviderErrorMapper;
 import io.scalecube.services.files.FileChannelFlux;
 import io.scalecube.services.registry.api.ServiceRegistry;
@@ -365,7 +366,7 @@ public class HttpGatewayAcceptor
     } catch (Throwable t) {
       safestRelease(byteBuf);
       LOGGER.error("Failed to encode data: {}", data, t);
-      return Unpooled.EMPTY_BUFFER;
+      throw new MessageCodecException("Failed to encode data", t);
     }
 
     return byteBuf;
