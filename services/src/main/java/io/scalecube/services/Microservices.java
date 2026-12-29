@@ -286,9 +286,6 @@ public class Microservices implements AutoCloseable {
             .listen()
             .publishOn(scheduler)
             .doOnNext(this::onDiscoveryEvent)
-            .doOnNext(
-                event ->
-                    context.discoverySink.emitNext(event, busyLooping(Duration.ofSeconds(3))))
             .doOnError(ex -> LOGGER.error("[{}] Exception occurred", instanceId, ex))
             .subscribe());
 
@@ -302,12 +299,19 @@ public class Microservices implements AutoCloseable {
   private void onDiscoveryEvent(ServiceDiscoveryEvent event) {
     final ServiceRegistry serviceRegistry = context.serviceRegistry;
 
-    if (event.isEndpointAdded()) {
-      serviceRegistry.registerService(event.serviceEndpoint());
-    }
+    // caught per event: an error that escapes here would end the discovery stream for good
+    try {
+      if (event.isEndpointAdded()) {
+        serviceRegistry.registerService(event.serviceEndpoint());
+      }
 
-    if (event.isEndpointLeaving() || event.isEndpointRemoved()) {
-      serviceRegistry.unregisterService(event.serviceEndpoint().id());
+      if (event.isEndpointLeaving() || event.isEndpointRemoved()) {
+        serviceRegistry.unregisterService(event.serviceEndpoint().id());
+      }
+
+      context.discoverySink.emitNext(event, busyLooping(Duration.ofSeconds(3)));
+    } catch (Exception ex) {
+      LOGGER.error("[{}] Failed to process {}, skipping it", instanceId, event, ex);
     }
   }
 
