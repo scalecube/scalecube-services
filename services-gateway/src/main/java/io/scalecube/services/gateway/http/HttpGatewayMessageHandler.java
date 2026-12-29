@@ -5,6 +5,13 @@ import io.scalecube.services.api.ServiceMessage;
 import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
 
+/**
+ * Hooks for requests and responses of the HTTP gateway.
+ *
+ * <p>For a file upload {@link #mapMessage} and {@link #onRequest} are called once, before the file
+ * is sent to the service. The file itself is not passed to them: the content and the message data
+ * are empty, and the message has the {@link ServiceMessage#HEADER_UPLOAD_FILENAME} header.
+ */
 public interface HttpGatewayMessageHandler {
 
   HttpGatewayMessageHandler DEFAULT_INSTANCE = new HttpGatewayMessageHandler() {};
