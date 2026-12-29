@@ -20,6 +20,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import reactor.core.Exceptions;
 import reactor.core.publisher.Hooks;
 import reactor.netty.channel.AbortedException;
 import reactor.netty.resources.LoopResources;
@@ -30,12 +31,17 @@ public class RSocketServiceTransport implements ServiceTransport {
 
   static {
     Hooks.onErrorDropped(
-        t -> {
+        dropped -> {
+          // errors of subscribe() without error callback come wrapped
+          final var t =
+              Exceptions.isErrorCallbackNotImplemented(dropped) ? dropped.getCause() : dropped;
           if (AbortedException.isConnectionReset(t)
               || ConnectionClosedException.isConnectionClosed(t)) {
             if (LOGGER.isDebugEnabled()) {
               LOGGER.debug("Connection aborted: {}", t.toString());
             }
+          } else {
+            LOGGER.warn("Error dropped", t);
           }
         });
   }

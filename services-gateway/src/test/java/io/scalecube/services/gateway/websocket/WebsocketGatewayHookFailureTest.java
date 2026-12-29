@@ -19,6 +19,7 @@ import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Hooks;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
 
@@ -33,6 +34,7 @@ class WebsocketGatewayHookFailureTest {
 
   @AfterEach
   void afterEach() {
+    Hooks.resetOnErrorDropped();
     if (gateway != null) {
       gateway.close();
     }
@@ -107,6 +109,36 @@ class WebsocketGatewayHookFailureTest {
     awaitReleased(buffers, 2);
     assertEquals(2, buffers.size(), "frames reaching onRequest");
     assertEquals(0, sessionErrors.get(), "onSessionError calls");
+  }
+
+  @Test
+  void onlyErrorNotSentToClientIsDropped() {
+    final List<Throwable> dropped = new CopyOnWriteArrayList<>();
+    Hooks.onErrorDropped(dropped::add);
+    startGateway(
+        new GatewaySessionHandler() {
+          @Override
+          public ServiceMessage mapMessage(
+              GatewaySession session,
+              ServiceMessage message,
+              reactor.util.context.Context context) {
+            throw new IllegalStateException("mapMessage failed");
+          }
+
+          @Override
+          public void onResponse(
+              GatewaySession session,
+              ByteBuf byteBuf,
+              ServiceMessage response,
+              reactor.util.context.Context context) {
+            throw new IllegalStateException("onResponse failed");
+          }
+        });
+
+    send(REQUEST);
+
+    assertEquals(1, dropped.size(), "dropped errors");
+    assertEquals("onResponse failed", dropped.get(0).getCause().getMessage(), "message");
   }
 
   private void startGateway(GatewaySessionHandler handler) {
